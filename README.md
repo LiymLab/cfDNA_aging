@@ -19,7 +19,7 @@ This directory contains scripts used for preprocessing cfDNA methylation sequenc
 
 ## 2. DataAnalysis/
 
-This directory contains scripts for downstream cfDNA methylation analysis, including aging clock construction, EWAS, differential methylation analysis, and methylation-based cell-type deconvolution.
+This directory contains scripts for downstream cfDNA methylation analysis, including aging clock construction, EWAS, differentially methylated CpGs in individual cell types analysis, and methylation-based cell-type deconvolution.
 
 ### 2.1 Aging_Clock/
 
@@ -65,6 +65,7 @@ This directory contains scripts for methylation-based cfDNA cell-type deconvolut
 ## Authors
 
 ymli12@suda.edu.cn
+
 syang2003@stu.suda.edu.cn
 
 
