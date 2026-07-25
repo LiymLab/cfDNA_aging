@@ -1,5 +1,5 @@
 # cfDNA_aging
-# Systematic analysis of cfDNA methylation-based aging clock and cell-type deconvolution
+# Decoding Cell Type Origins of Aging-associated DNA Methylation from Plasma Cell-free DNA
 
 This repository contains scripts used to generate results for a cfDNA methylation-based aging analysis project, including data preprocessing, DNA methylation-based age prediction, epigenome-wide association study (EWAS), differentially methylated CpG site (DMCT) identification, and cell-type deconvolution analysis.
 
@@ -8,13 +8,13 @@ This repository contains scripts used to generate results for a cfDNA methylatio
 This directory contains scripts used for preprocessing cfDNA methylation sequencing data, including WGBS and cfTAPS datasets.
 
 - `Data_quality_control.sh`:  
-  This script is used to perform sequencing data quality control, including read quality assessment and filtering.
+  This script is used to perform sequencing data quality control, including methylation bias (M-bias) analysis, fragment size distribution evaluation, and assessment of methylation conversion efficiency.
 
 - `WGBS_data_process.sh`:  
-  This script is used to process whole-genome bisulfite sequencing (WGBS) data, including alignment, methylation extraction, and generation of CpG methylation profiles.
+  This script is used to process whole-genome bisulfite sequencing (WGBS) data, including post-alignment BAM filtering using duplicate-removed BAM files and extraction of CpG methylation profiles.
 
 - `cfTAPs_data_process.sh`:  
-  This script is used to process cfTAPS sequencing data, including alignment, methylation calling, and generation of cfDNA methylation profiles.
+  This script is used to process cfTAPS sequencing data, including alignment and methylation calling.
 
 
 ## 2. DataAnalysis/
@@ -42,10 +42,10 @@ This directory contains scripts used for epigenome-wide association studies (EWA
 
 ### 2.3 DMCT_call/
 
-This directory contains scripts used for identifying differentially methylated cell-type markers.
+This directory contains scripts used for identifying differentially methylated CpGs in individual cell types (DMCTs).
 
 - `DMCT_call.R`:  
-  This script is used to identify differentially methylated CpG sites between cell types or conditions for downstream cell-type-specific methylation analysis.
+  This script is used to identify differentially methylated CpGs in individual cell types.
 
 
 ### 2.4 Deconvolution/
@@ -56,59 +56,16 @@ This directory contains scripts for methylation-based cfDNA cell-type deconvolut
   This script is used to encode methylation patterns from cfTAPS sequencing data into the required format for cell-type deconvolution.
 
 - `read_CpG_summary.sh`:  
-  This script is used to extract and summarize CpG methylation information from processed sequencing results.
+  This script is used to extract and summarize read-level CpG methylation information from processed sequencing results.
 
 - `run_celfeer.sh`:  
   This script is used to perform cfDNA cell-type deconvolution using the CELFEER method.
 
 
-## Requirements
-
-The analysis was performed using the following software environments:
-
-- R (version ≥ 4.0)
-- Python (version ≥ 3.8)
-- Required R packages:
-  - limma
-  - glmnet
-  - dplyr
-  - matrixStats
-  - caret
-  - pROC
-  - Other dependencies specified in individual scripts
-
-- Required Python packages:
-  - numpy
-  - pandas
-  - scikit-learn
-
-
-## Workflow overview
-
-The general analysis workflow is:
-
-1. Raw sequencing data preprocessing:
-   - Quality control
-   - Alignment
-   - Methylation calling
-   - Generation of CpG methylation profiles
-
-2. cfDNA methylation aging clock construction:
-   - Training cohort model construction
-   - Independent cohort validation
-
-3. Methylation-based biological analysis:
-   - EWAS analysis
-   - Identification of differential methylation markers
-
-4. Cell-type deconvolution:
-   - Methylation feature encoding
-   - cfDNA cell-type proportion estimation
-
-
 ## Authors
 
-LiymLab
+ymli12@suda.edu.cn
+syang2003@stu.suda.edu.cn
 
 
 ## License
