@@ -1,75 +1,48 @@
 # cfDNA_aging
-# Decoding Cell Type Origins of Aging-associated DNA Methylation from Plasma Cell-free DNA
 
-This repository contains scripts used to generate results for a cfDNA methylation-based aging analysis project, including data preprocessing, DNA methylation-based age prediction, epigenome-wide association study (EWAS), differentially methylated CpG site (DMCT) identification, and cell-type deconvolution analysis.
+**Decoding Cell Type Origins of Aging-associated DNA Methylation from Plasma Cell-free DNA**
 
-## 1. DataProcessing/
+This repository contains scripts for processing plasma cell-free DNA (cfDNA) methylation data, building a methylation-based age clock, identifying age-associated CpGs, and investigating their cell-type origins.
 
-This directory contains scripts used for preprocessing cfDNA methylation sequencing data, including WGBS and cfTAPS datasets.
+## Data processing
 
-- `Data_quality_control.sh`:  
-  This script is used to perform sequencing data quality control, including methylation bias (M-bias) analysis, fragment size distribution evaluation, and assessment of methylation conversion efficiency.
+[`DataProcessing/`](DataProcessing/) contains scripts for cfDNA methylation sequencing quality control and preprocessing.
 
-- `WGBS_data_process.sh`:  
-  This script is used to process whole-genome bisulfite sequencing (WGBS) data, including post-alignment BAM filtering using duplicate-removed BAM files and extraction of CpG methylation profiles.
+| Script | Purpose |
+| --- | --- |
+| [`Data_quality_control.sh`](DataProcessing/Data_quality_control.sh) | Assesses methylation bias (M-bias), fragment size distributions, and methylation conversion efficiency. |
+| [`WGBS_data_process.sh`](DataProcessing/WGBS_data_process.sh) | Filters duplicate-removed BAM files after alignment and extracts CpG methylation profiles from whole-genome bisulfite sequencing (WGBS) data. |
+| [`cfTAPs_data_process.sh`](DataProcessing/cfTAPs_data_process.sh) | Aligns cfTAPS reads and calls CpG methylation. |
 
-- `cfTAPs_data_process.sh`:  
-  This script is used to process cfTAPS sequencing data, including alignment and methylation calling.
+## Data analysis
 
+### Aging clock
 
-## 2. DataAnalysis/
+- [`train_aging_clock.R`](DataAnalysis/Aging_Clock/train_aging_clock.R) evaluates the cfDNA methylation age clock using outer 10-fold cross-validation. Within each outer training fold, it filters CpGs for missingness and screens for age associations by ordinary least squares, adjusting for sex, batch, and sequencing depth. Candidate CpGs have Bonferroni-adjusted P values below 0.05. An inner 10-fold cross-validation on these candidates selects the LASSO penalty (`lambda.min`). The model is refitted on the full outer training fold and evaluated on the held-out samples. The script summarizes age prediction performance across pooled out-of-fold predictions and reports CpG selection frequencies.
+- [`val_aging_clock.R`](DataAnalysis/Aging_Clock/val_aging_clock.R) evaluates the trained methylation age clock in independent validation cohorts.
 
-This directory contains scripts for downstream cfDNA methylation analysis, including aging clock construction, EWAS, differentially methylated CpGs in individual cell types analysis, and methylation-based cell-type deconvolution.
+### Epigenome-wide association study (EWAS)
 
-### 2.1 Aging_Clock/
+- [`EWAS_call.R`](DataAnalysis/EWAS/EWAS_call.R) fits a separate ordinary least-squares model for each CpG using `age ~ methylation + sex + batch + depth`. It returns the methylation coefficient and its two-sided P value.
+- [`EWAS_analysis.R`](DataAnalysis/EWAS/EWAS_analysis.R) uses existing EWAS results to compare the sex-only, cell-composition-adjusted, and batch-and-depth-adjusted models. It computes Q–Q statistics, compares matched P values and BH-significant CpG sets, summarizes genomic feature distributions and promoter/intron enrichment, and performs GO/KEGG enrichment using a tested-CpG background and CpG-count weighting. It also evaluates replication in the GSE186458 and BGI datasets using age–methylation correlations, direction concordance, and nominal P values.
 
-This directory contains scripts used to develop and validate cfDNA methylation-based aging clocks.
+### Differentially methylated CpGs in cell types (DMCTs)
 
-- `train_aging_clock.R`:  
-  This script is used to train the cfDNA methylation aging clock model using training cohorts. Feature selection and model fitting are performed to identify age-associated CpG sites.
+- [`DMCT_call.R`](DataAnalysis/DMCT/DMCT_call.R) aggregates reference cell-type proportions into 12 groups and uses tensor composition analysis (TCA) to test age associations. It includes age and sex as group-specific covariates and batch, sequencing depth, and 12 ReFACTor components as shared covariates. It extracts the age joint-test and group-level marginal conditional P values.
+- [`DMCT_analysis.R`](DataAnalysis/DMCT/DMCT_analysis.R) applies Benjamini–Hochberg (BH) correction to the age joint-test P values across valid CpGs and selects DMCTs at FDR < 0.05. It assigns selected CpGs to the group with the smallest raw marginal conditional P value, retaining exact ties. It calculates the overlap between joint-test DMCTs and significant EWAS CpGs and performs group-level GO/KEGG enrichment using the background of tested TCA CpGs and CpG-count weighting.
 
-- `val_aging_clock.R`:  
-  This script is used to evaluate the performance of the trained aging clock in independent validation cohorts.
+### Cell-type deconvolution and group selection
 
-
-### 2.2 EWAS_call/
-
-This directory contains scripts used for epigenome-wide association studies (EWAS).
-
-- `EWAS_call.R`:  
-  This script is used to identify age-associated differentially methylated CpG sites by performing statistical association analysis between CpG methylation levels and chronological age.
-
-
-### 2.3 DMCT_call/
-
-This directory contains scripts used for identifying differentially methylated CpGs in individual cell types (DMCTs).
-
-- `DMCT_call.R`:  
-  This script is used to identify differentially methylated CpGs in individual cell types.
-
-
-### 2.4 Deconvolution/
-
-This directory contains scripts for methylation-based cfDNA cell-type deconvolution analysis.
-
-- `TAPs_onehot_encoding.py`:  
-  This script is used to encode methylation patterns from cfTAPS sequencing data into the required format for cell-type deconvolution.
-
-- `read_CpG_summary.sh`:  
-  This script is used to extract and summarize read-level CpG methylation information from processed sequencing results.
-
-- `run_celfeer.sh`:  
-  This script is used to perform cfDNA cell-type deconvolution using the CELFEER method.
-
+- [`TAPs_onehot_encoding.py`](DataAnalysis/Deconvolution/TAPs_onehot_encoding.py) encodes read-level cfTAPS methylation patterns for cell-type deconvolution.
+- [`read_CpG_summary.sh`](DataAnalysis/Deconvolution/read_CpG_summary.sh) extracts and summarizes read-level CpG methylation information.
+- [`run_celfeer.sh`](DataAnalysis/Deconvolution/run_celfeer.sh) estimates cfDNA cell-type proportions with CelFEER.
+- [`select_cell_type_groups.py`](DataAnalysis/Deconvolution/select_cell_type_groups.py) selects a CpG variance panel and the number of cell-type groups by maximizing the mean silhouette score across evaluated settings. For exact ties, it prefers fewer groups and then the smaller CpG percentage. It rebuilds the selected Ward clustering from the Euclidean distance matrix, verifies the silhouette score, and assigns cell types to groups.
 
 ## Authors
 
-ymli12@suda.edu.cn
-
-syang2003@stu.suda.edu.cn
-
+- ymli12@suda.edu.cn
+- syang2003@stu.suda.edu.cn
 
 ## License
 
-These scripts are provided for academic research purposes only.  
-Commercial use is not permitted without prior permission from the authors.
+These scripts are provided for academic research purposes only. Commercial use is not permitted without prior permission from the authors.
