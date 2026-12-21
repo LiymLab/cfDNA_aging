@@ -24,7 +24,7 @@ This repository contains scripts for processing plasma cell-free DNA (cfDNA) met
 ### Epigenome-wide association study (EWAS)
 
 - [`EWAS_call.R`](DataAnalysis/EWAS/EWAS_call.R) fits a separate ordinary least-squares model for each CpG using `age ~ methylation + sex + batch + depth`. It returns the methylation coefficient and its two-sided P value.
-- [`EWAS_analysis.R`](DataAnalysis/EWAS/EWAS_analysis.R) uses existing EWAS results to compare the sex-only, cell-composition-adjusted, and batch-and-depth-adjusted models. It computes Q–Q statistics, compares matched P values and BH-significant CpG sets, summarizes genomic feature distributions and promoter/intron enrichment, and performs GO/KEGG enrichment using a tested-CpG background and CpG-count weighting. It also evaluates replication in the GSE186458 and BGI datasets using age–methylation correlations, direction concordance, and nominal P values.
+- [`EWAS_analysis.R`](DataAnalysis/EWAS/EWAS_analysis.R) uses existing EWAS results to compare the sex-only, cell-composition-adjusted models. It computes Q–Q statistics, compares matched P values and BH-significant CpG sets, summarizes genomic feature distributions and promoter/intron enrichment, and performs GO/KEGG enrichment using a tested-CpG background and CpG-count weighting. It also evaluates replication in the GSE186458 and BGI datasets using age–methylation correlations, direction concordance, and nominal P values.
 
 ### Differentially methylated CpGs in cell types (DMCTs)
 
