@@ -1,180 +1,180 @@
-library(glmnet)
-library(limma)
+## Cross-validate the methylation age clock
 library(caret)
-library(Metrics)
-library(parallel)  
-library(xlsx)
-library(dplyr)
-library(ggpubr)
+library(glmnet)
 
-# Read phenotype information
-pheno<-read.csv("pheno.csv",header=T)
+############################
+## Training-fold EWAS
+############################
 
-# Remove "-" from sample IDs
-pheno$ID <- gsub("-", "", pheno$ID)
+ewas_p_value <- function(methylation, phenotype) {
+    keep <- is.finite(methylation) & complete.cases(phenotype)
+    cpg <- methylation[keep]
+    if (length(cpg) < 100L || length(unique(cpg)) < 2L) {
+        return(NA_real_)
+    }
 
-# Rename ID column and convert to numeric format
-colnames(pheno)[1] <- "IDcase"
-pheno$IDcase <- as.numeric(pheno$IDcase)
+    model_data <- droplevels(phenotype[keep, , drop = FALSE])
+    model_data$methylation <- cpg
+    covariates <- c("sex", "batch", "depth")
+    varies <- vapply(model_data[covariates], function(x) {
+        length(unique(x)) > 1L
+    }, logical(1))
+    # Fit age ~ methylation + sex + batch + depth, omitting constant covariates.
+    formula <- reformulate(c("methylation", covariates[varies]), response = "age")
+    fit <- lm(formula, data = model_data)
+    if (df.residual(fit) <= 0L || anyNA(coef(fit))) {
+        return(NA_real_)
+    }
 
-# Read sample ID mapping information
-sample_list <- read.xlsx("sample_to_id.xlsx", 1)
-colnames(sample_list) <- c("IDcase", "sampleID", "ID")
-
-# Read current sample list
-current_sample <- t(read.table(
-  "current_sample.txt",
-  sep = "\t",
-  header = FALSE
-))[,1][2:759]
-
-names(current_sample) <- NULL
-
-# Merge sample information with phenotype data
-pheno_df <- data.frame(ID = current_sample)
-pheno_df <- left_join(pheno_df, sample_list)
-pheno_df <- left_join(pheno_df, pheno)
-
-
-# Read methylation matrix
-# Rows represent CpGs and columns represent samples
-methylation_data_all <- read.table(
-  "EWAS_sig_matrix.txt",
-  sep = "\t",
-  header = TRUE
-)
-
-# Set CpG IDs as row names
-rownames(methylation_data_all) <- methylation_data_all[,1]
-
-# Remove CpG ID column
-methylation_data_all <- methylation_data_all[, -1]
-
-# Convert methylation values to numeric format
-methylation_data_all[] <- lapply(methylation_data_all, as.numeric)
-
-# Remove rows containing missing values
-methylation_data_all <- na.omit(methylation_data_all)
-
-
-# Extract samples with available age information
-age <- pheno_df$age_base
-index <- which(!is.na(age))
-
-# Filter age and methylation matrix
-age_vec <- age[index]
-
-meth_mat <- methylation_data_all[, index]
-
-# Assign sample names to age vector
-names(age_vec) <- colnames(meth_mat)
-
-
-set.seed(123)
-
-# Convert methylation matrix into machine learning format
-# Rows represent samples and columns represent CpGs
-X_all <- t(meth_mat)
-
-# Response variable
-Y_all <- age_vec
-
-# Number of samples
-n_samples <- nrow(X_all)
-
-
-# Generate 10-fold cross-validation folds
-folds <- caret::createFolds(Y_all, k = 10, list = TRUE)
-
-# Initialize performance metrics
-mae_list <- numeric(length(folds))
-cor_list <- numeric(length(folds))
-
-# Store selected CpGs from each fold
-selected_cpgs_list <- list()
-
-# Store prediction results
-predict_df <- data.frame()
-
-
-# Perform 10-fold cross-validation
-for (i in seq_along(folds)) {
-
-  test_idx <- folds[[i]]
-  train_idx <- setdiff(seq_len(n_samples), test_idx)
-
-  # Split training and testing data
-  X_train <- X_all[train_idx, ]
-  Y_train <- Y_all[train_idx]
-
-  X_test <- X_all[test_idx, ]
-  Y_test <- Y_all[test_idx]
-
-
-  # Select optimal lambda using cross-validation on training data
-  cv_fit <- cv.glmnet(
-    X_train,
-    Y_train,
-    alpha = 1,
-    nfolds = 10
-  )
-
-  best_lambda <- cv_fit$lambda.min
-
-  # Train final LASSO model using selected lambda
-  final_model <- glmnet(
-    X_train,
-    Y_train,
-    alpha = 1,
-    lambda = best_lambda
-  )
-
-
-  # Predict age for test samples
-  pred <- predict(final_model, newx = X_test)
-
-  predict_df <- rbind(
-    predict_df,
-    cbind(pred, Y_test)
-  )
-
-
-  # Calculate model performance
-  mae_list[i] <- mae(Y_test, pred)
-  cor_list[i] <- cor(Y_test, pred)
-
-
-  # Extract non-zero coefficient CpGs
-  coefs <- coef(final_model)
-
-  nonzero_idx <- which(coefs[-1, ] != 0)
-
-  selected_cpgs <- rownames(coefs)[-1][nonzero_idx]
-
-  selected_cpgs_list[[i]] <- selected_cpgs
-
-
-  cat(sprintf(
-    "Fold %d: MAE = %.3f, Pearson r = %.3f, Selected CpGs = %d\n",
-    i,
-    mae_list[i],
-    cor_list[i],
-    length(selected_cpgs)
-  ))
+    coef(summary(fit))["methylation", "Pr(>|t|)"]
 }
 
 
-# Summarize 10-fold cross-validation performance
-cat("\n=== 10-fold cross-validation results ===\n")
+############################
+## Prediction metrics
+############################
 
-cat(sprintf(
-  "Mean MAE = %.3f (SD = %.3f)\n",
-  mean(mae_list),
-  sd(mae_list)
-))
+prediction_metrics <- function(actual, predicted) {
+    keep <- is.finite(predicted)
+    actual <- actual[keep]
+    predicted <- predicted[keep]
+    if (length(actual) < 2L) {
+        return(c(MAE = NA_real_, Pearson_r = NA_real_, R2 = NA_real_))
+    }
 
-cat(sprintf(
-  "Mean Pearson r = %.3f (SD = %.3f)\n",
-  mean(cor_list),
-  sd(cor_list)
-))
+    error <- actual - predicted
+    total_ss <- sum((actual - mean(actual))^2)
+    pearson_r <- if (total_ss > 0 && length(unique(predicted)) > 1L) {
+        cor(actual, predicted)
+    } else {
+        NA_real_
+    }
+    c(
+        MAE = mean(abs(error)),
+        Pearson_r = pearson_r,
+        R2 = if (total_ss > 0) 1 - sum(error^2) / total_ss else NA_real_
+    )
+}
+
+
+############################
+## Outer 10-fold CV and inner LASSO tuning
+############################
+
+cross_validate_age_clock <- function(methylation, phenotype) {
+    # methylation: numeric CpG-by-sample matrix before EWAS feature selection.
+    # phenotype: sample_id, age, sex, batch, and depth columns.
+    required <- c("sample_id", "age", "sex", "batch", "depth")
+    if (!all(required %in% names(phenotype)) ||
+        !is.numeric(phenotype$age) || !is.numeric(phenotype$depth)) {
+        stop("Expected sample_id, numeric age, sex, batch, and numeric depth.")
+    }
+    if (!is.matrix(methylation) || !is.numeric(methylation) ||
+        is.null(rownames(methylation)) || is.null(colnames(methylation)) ||
+        anyDuplicated(rownames(methylation)) || anyDuplicated(colnames(methylation)) ||
+        anyNA(phenotype$sample_id) || anyDuplicated(phenotype$sample_id) ||
+        !all(phenotype$sample_id %in% colnames(methylation))) {
+        stop("Use a numeric matrix with unique CpG IDs and matching sample IDs.")
+    }
+
+    # Preserve the phenotype sample order for fold assignment.
+    keep <- is.finite(phenotype$age) & !is.na(phenotype$sex)
+    phenotype <- phenotype[keep, required, drop = FALSE]
+    phenotype$sex <- factor(phenotype$sex)
+    phenotype$batch <- factor(phenotype$batch)
+    phenotype$depth[!is.finite(phenotype$depth)] <- NA_real_
+    X <- t(methylation[, as.character(phenotype$sample_id), drop = FALSE])
+    X[!is.finite(X)] <- NA_real_
+    age <- phenotype$age
+
+    set.seed(2026)
+    folds <- createFolds(age, k = 10L)
+    predictions <- data.frame(
+        Sample_ID = phenotype$sample_id,
+        Fold = NA_integer_,
+        Actual_age = age,
+        Predicted_age = NA_real_
+    )
+    fold_metrics <- vector("list", length(folds))
+    selected_cpgs <- vector("list", length(folds))
+
+    for (i in seq_along(folds)) {
+        test <- folds[[i]]
+        train <- setdiff(seq_along(age), test)
+        predictions$Fold[test] <- i
+
+        # Filter CpGs using the outer training samples only.
+        complete_cpgs <- colSums(is.na(X[train, , drop = FALSE])) == 0L
+        X_train <- X[train, complete_cpgs, drop = FALSE]
+
+        # Screen on the full outer training fold. Inner CV tunes lambda.
+        p <- vapply(seq_len(ncol(X_train)), function(j) {
+            ewas_p_value(X_train[, j], phenotype[train, , drop = FALSE])
+        }, numeric(1))
+        tested <- which(is.finite(p))
+        tested <- tested[order(p[tested])]
+        significant <- tested[p.adjust(p[tested], method = "bonferroni") < 0.05]
+        candidates <- colnames(X_train)[significant]
+
+        lambda <- NA_real_
+        selected_cpgs[[i]] <- character(0)
+        status <- "Fewer than two significant CpGs"
+        if (length(candidates) >= 2L) {
+            X_lasso <- X_train[, candidates, drop = FALSE]
+            X_test <- X[test, candidates, drop = FALSE]
+            X_test[is.na(X_test)] <- 0
+
+            set.seed(2026 + i)
+            inner_fold <- createFolds(age[train], k = 10L, list = FALSE)
+            cv_fit <- tryCatch(
+                cv.glmnet(X_lasso, age[train], alpha = 1,
+                          foldid = inner_fold, nfolds = 10L),
+                error = function(e) e
+            )
+
+            if (inherits(cv_fit, "error")) {
+                status <- paste("LASSO tuning failed:", conditionMessage(cv_fit))
+            } else {
+                lambda <- cv_fit$lambda.min
+                model <- glmnet(X_lasso, age[train], alpha = 1, lambda = lambda)
+
+                predictions$Predicted_age[test] <- as.numeric(
+                    predict(model, newx = X_test, s = lambda)
+                )
+                coefficients <- as.matrix(coef(model))
+                selected_cpgs[[i]] <- candidates[coefficients[-1L, 1L] != 0]
+                status <- "Success"
+            }
+        }
+
+        fold_metrics[[i]] <- data.frame(
+            Fold = i, N_train = length(train), N_test = length(test),
+            N_EWAS = length(tested), N_Bonferroni = length(candidates),
+            N_LASSO = length(selected_cpgs[[i]]), Lambda = lambda,
+            as.list(prediction_metrics(age[test], predictions$Predicted_age[test])),
+            Status = status
+        )
+    }
+
+    ############################
+    ## Pooled out-of-fold metrics and CpG selection frequency
+    ############################
+
+    n_predicted <- sum(is.finite(predictions$Predicted_age))
+    overall_metrics <- data.frame(
+        N_total = nrow(predictions), N_predicted = n_predicted,
+        N_failed = nrow(predictions) - n_predicted,
+        as.list(prediction_metrics(age, predictions$Predicted_age))
+    )
+    frequency <- sort(table(unlist(selected_cpgs, use.names = FALSE)), decreasing = TRUE)
+
+    list(
+        predictions = predictions,
+        fold_metrics = do.call(rbind, fold_metrics),
+        overall_metrics = overall_metrics,
+        selected_cpgs = selected_cpgs,
+        cpg_frequency = data.frame(
+            CpG = as.character(names(frequency)), Selected_Frequency = as.integer(frequency)
+        )
+    )
+}
