@@ -5,11 +5,14 @@
 ###############################################################################
 
 # Edit the example paths locally. All coordinates are hg38, 1-based chr:position.
-# EWAS tables: CpG, raw P.Value (or P), and logFC for the primary results.
+# Run EWAS_call.R and point Batch_and_depth to its tab-delimited output.
+# The primary table contains CpG, Estimate, and P. Legacy logFC and P.Value
+# columns are also accepted. The sex-only table contains CpG and raw P values.
+# To also include the cell-composition sensitivity analysis, uncomment its row.
 ewas_files <- c(
     Sex_only = "data/ewas_sex.tsv",
-    Cell_composition = "data/ewas_sex_cell_composition.tsv",
-    Batch_and_depth = "data/ewas_sex_batch_depth.tsv"
+    # Cell_composition = "data/ewas_sex_cell_composition.tsv",
+    Batch_and_depth = "EWAS_result.txt"
 )
 # Age tables: sample_id and age. Matrix TSVs: CpG IDs in the first column
 # and sample IDs in the header. Discovery methylation can be limited to EWAS hits.
@@ -61,7 +64,7 @@ normalize_cpg <- function(cpg) {
 read_ewas <- function(path) {
     x <- read.delim(path, check.names = FALSE, colClasses = "character",
                     na.strings = c("", "NA", "NaN"))
-    p_column <- intersect(c("P.Value", "P"), names(x))
+    p_column <- intersect(c("P", "P.Value"), names(x))
     if (!"CpG" %in% names(x) || !length(p_column)) {
         stop("Expected CpG and a raw P-value column (P.Value or P).")
     }
@@ -79,15 +82,19 @@ read_ewas <- function(path) {
 
 models <- lapply(ewas_files, read_ewas)
 primary <- models$Batch_and_depth
-if (!"logFC" %in% names(primary)) stop("The primary EWAS table must contain logFC.")
-primary$logFC <- as.numeric(primary$logFC)
+effect_column <- intersect(c("Estimate", "logFC"), names(primary))
+if (!length(effect_column)) {
+    stop("The primary EWAS table must contain Estimate (or legacy logFC).")
+}
+# Retain the downstream output column name for existing plotting scripts.
+primary$logFC <- as.numeric(primary[[effect_column[1L]]])
 primary$Bonferroni_P <- p.adjust(primary$P, method = "bonferroni")
 tested <- primary %>%
     transmute(CpG, P, logFC, Bonferroni_P, significant = Bonferroni_P <= cpg_alpha,
               chr = sub(":.*$", "", CpG), pos = as.integer(sub("^[^:]+:", "", CpG)))
 
 ###############################################################################
-# Compare EWAS models: Q-Q data, matched P values and BH-significant overlap
+# Compare EWAS models: Q-Q data, matched P values and Bonferroni-significant overlap
 ###############################################################################
 
 neg_log10 <- function(p) -log10(pmax(p, .Machine$double.xmin))
@@ -129,14 +136,16 @@ p_density <- p_pairs %>%
 write_tsv(p_density, "ewas_p_value_density.tsv")
 
 
-bh_hits <- lapply(models, function(x) x$CpG[p.adjust(x$P, method = "BH") < cpg_alpha])
-model_groups <- c(as.list(names(bh_hits)), combn(names(bh_hits), 2L, simplify = FALSE),
-                  list(names(bh_hits)))
+bonferroni_hits <- lapply(models, function(x) x$CpG[p.adjust(x$P, method = "bonferroni") <= cpg_alpha])
+model_groups <- c(as.list(names(bonferroni_hits)), combn(names(bonferroni_hits), 2L, simplify = FALSE))
+if (length(bonferroni_hits) > 2L) {
+    model_groups <- c(model_groups, list(names(bonferroni_hits)))
+}
 overlap <- bind_rows(lapply(model_groups, function(group) {
     data.frame(Models = paste(group, collapse = " & "),
-               n_CpG = length(Reduce(intersect, bh_hits[group])))
+               n_CpG = length(Reduce(intersect, bonferroni_hits[group])))
 }))
-write_tsv(overlap, "ewas_bh_overlap.tsv")
+write_tsv(overlap, "ewas_bonferroni_overlap.tsv")
 
 ###############################################################################
 # Map tested CpGs to genes and construct the gene background
